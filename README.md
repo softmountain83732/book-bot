@@ -218,7 +218,7 @@ Before running the project, prepare:
 ### 1. Clone the Repository
 
 ```bash
-git clone <YOUR_REPOSITORY_URL>
+git clone https://github.com/softmountain83732/book-bot.git
 cd book-bot
 ```
 
