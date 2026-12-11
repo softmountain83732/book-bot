@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 from telegram import Bot
 
-from app.api.deps import AuthContext, get_current_user, get_db
+from app.api.deps import AuthContext, get_current_user, get_db, require_active_user
 from app.config import settings
 from app.services.purchase_service import buy_book_claim, cancel_purchase_claim
 
@@ -73,7 +73,7 @@ class PurchaseHistoryPage(BaseModel):
 @router.post("/buy", response_model=BuyResponse)
 async def buy_book(
     body: BuyRequest,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Initiate an atomic book purchase claim."""
@@ -107,7 +107,7 @@ async def buy_book(
 @router.get("/seller-contact/{book_id}", response_model=SellerContactResponse)
 async def get_seller_contact(
     book_id: str,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Retrieve seller contact details when an authenticated buyer clicks Buy Now."""
@@ -210,7 +210,7 @@ async def purchase_history(
         {"$unwind": {"path": "$book", "preserveNullAndEmptyArrays": True}},
     ]
 
-    cursor = db.purchase_requests.aggregate(pipeline)
+    cursor = await db.purchase_requests.aggregate(pipeline)
     items = []
     async for doc in cursor:
         book_info = doc.get("book") or {}

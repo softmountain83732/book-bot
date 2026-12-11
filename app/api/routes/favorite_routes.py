@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
-from app.api.deps import AuthContext, get_current_user, get_db
+from app.api.deps import AuthContext, get_current_user, get_db, require_active_user
 from app.api.schemas.book_schemas import BookListResponse
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ async def list_favorites(
 
     total = await db.favorites.count_documents({"user_id": user_id})
 
-    # Join with books collection
+    # Join with books collection (preserve missing/deleted favorites gracefully)
     pipeline = [
         {"$match": {"user_id": user_id}},
         {"$sort": {"created_at": -1}},
@@ -59,15 +59,37 @@ async def list_favorites(
                 "as": "book",
             }
         },
-        {"$unwind": "$book"},
-        {"$replaceRoot": {"newRoot": "$book"}},
+        {"$unwind": {"path": "$book", "preserveNullAndEmptyArrays": True}},
     ]
 
-    cursor = db.favorites.aggregate(pipeline)
+    cursor = await db.favorites.aggregate(pipeline)
     items = []
-    async for doc in cursor:
-        doc["is_favorite"] = True
-        items.append(BookListResponse.model_validate(doc))
+    async for row in cursor:
+        doc = row.get("book")
+        if not doc or doc.get("status") == "Deleted" or doc.get("admin_hidden"):
+            unavailable_doc = {
+                "_id": str(row["book_id"]),
+                "title": (doc or {}).get("title") or "ဖယ်ရှားထားသော စာအုပ် (Unavailable)",
+                "major": (doc or {}).get("major") or "",
+                "major_slug": (doc or {}).get("major_slug") or "ceit",
+                "year": (doc or {}).get("year") or 1,
+                "semester": (doc or {}).get("semester") or "1",
+                "price": None,
+                "is_negotiable": False,
+                "condition": (doc or {}).get("condition") or "",
+                "seller_id": (doc or {}).get("seller_id") or 0,
+                "status": "Deleted" if (not doc or doc.get("status") == "Deleted") else "Hidden",
+                "photo_count": 0,
+                "has_photos": False,
+                "created_at": row.get("created_at") or datetime.now(timezone.utc),
+                "is_favorite": True,
+                "is_unavailable": True,
+            }
+            items.append(BookListResponse.model_validate(unavailable_doc))
+        else:
+            doc["is_favorite"] = True
+            doc["is_unavailable"] = doc.get("status") != "Available"
+            items.append(BookListResponse.model_validate(doc))
 
     return FavoritesListPage(
         items=items,
@@ -81,7 +103,7 @@ async def list_favorites(
 @router.post("/{book_id}", response_model=FavoriteToggleResponse)
 async def add_favorite(
     book_id: str,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Add a book to user's favorites."""

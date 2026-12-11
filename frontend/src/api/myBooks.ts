@@ -56,3 +56,18 @@ export async function executeListingAction(bookId: string, action: 'delist' | 'r
   const response = await apiClient.post<{ message: string }>(`/my-books/${bookId}/action`, { action });
   return response.data;
 }
+
+export interface ListingBuyerRequest {
+  id: string;
+  book_id: string;
+  buyer_id: number;
+  buyer_username?: string | null;
+  buyer_name?: string | null;
+  status: string;
+  created_at: string;
+}
+
+export async function fetchMyBookRequests(bookId: string): Promise<ListingBuyerRequest[]> {
+  const response = await apiClient.get<ListingBuyerRequest[]>(`/my-books/${bookId}/requests`);
+  return response.data;
+}

@@ -25,11 +25,35 @@ async def create_indexes(db) -> None:
     # User reports
     await db.reports.create_index([("status", ASCENDING), ("created_at", DESCENDING)])
     await db.reports.create_index([("book_id", ASCENDING), ("status", ASCENDING)])
+    await db.reports.create_index([("reporter_id", ASCENDING), ("created_at", DESCENDING)], name="report_rate_limit")
+    await db.reports.create_index([("target_user_id", ASCENDING), ("status", ASCENDING)], sparse=True, name="report_target_user")
+
+    # Safely upgrade one_open_report_per_user_book so user-only reports (book_id=None) don't collide
+    try:
+        existing_indexes = await db.reports.index_information()
+        book_idx = existing_indexes.get("one_open_report_per_user_book")
+        if book_idx:
+            pfe = book_idx.get("partialFilterExpression", {})
+            if "book_id" not in pfe:
+                await db.reports.drop_index("one_open_report_per_user_book")
+    except Exception:
+        pass
+
     await db.reports.create_index(
         [("reporter_id", ASCENDING), ("book_id", ASCENDING)],
         unique=True,
-        partialFilterExpression={"status": "Open"},
+        partialFilterExpression={"status": "Open", "book_id": {"$type": "objectId"}},
         name="one_open_report_per_user_book",
+    )
+    await db.reports.create_index(
+        [("reporter_id", ASCENDING), ("target_user_id", ASCENDING)],
+        unique=True,
+        partialFilterExpression={
+            "status": "Open",
+            "target_user_id": {"$type": "number"},
+            "target_type": {"$in": ["buyer", "seller", "user"]},
+        },
+        name="one_open_report_per_user_target",
     )
 
     # The key order and default index name preserve the original unique index.
@@ -39,5 +63,8 @@ async def create_indexes(db) -> None:
     )
     await db.favorites.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
 
-    # Helpful but non-unique lookup index; safe to add to existing deployments.
+    # Helpful lookup indexes; safe to add to existing deployments.
     await db.users.create_index([("username", ASCENDING)], sparse=True)
+    await db.users.create_index([("is_banned", ASCENDING)], sparse=True)
+    await db.audit_logs.create_index([("created_at", DESCENDING)], name="audit_created_at_desc")
+    await db.audit_logs.create_index([("event_type", ASCENDING), ("created_at", DESCENDING)], name="audit_event_created")

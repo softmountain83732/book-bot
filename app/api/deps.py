@@ -10,6 +10,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.api.auth import decode_access_token, validate_telegram_init_data
 from app.config import settings
 from app.database.mongo import get_database
+from app.services.moderation_service import clear_expired_ban_if_needed, is_user_banned
 
 logger = logging.getLogger(__name__)
 security = HTTPBearer(auto_error=False)
@@ -91,4 +92,27 @@ async def require_admin(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator privileges required",
         )
+    return auth
+
+
+async def require_active_user(
+    auth: AuthContext = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_db),
+) -> AuthContext:
+    """Require an authenticated user who is not currently banned."""
+    if auth.is_admin:
+        return auth
+
+    banned, ban_info = is_user_banned(auth.user_data)
+    if banned and ban_info:
+        expires = ban_info.get("ban_expires_at")
+        expiry_msg = f" (သက်တမ်းကုန်ချိန်: {expires.strftime('%Y-%m-%d %H:%M UTC')})" if expires else ""
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"သင့်အကောင့်ကို Admin မှ ယာယီ/အမြဲတမ်း ကန့်သတ်ထားပါသည်။ အကြောင်းရင်း: {ban_info.get('ban_reason', '')}{expiry_msg}",
+        )
+
+    if auth.user_data.get("is_banned"):
+        await clear_expired_ban_if_needed(db, auth.user_id, auth.user_data)
+
     return auth

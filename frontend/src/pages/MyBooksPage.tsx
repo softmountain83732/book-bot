@@ -2,15 +2,18 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Pause, Play, Trash2, AlertCircle, Edit3, Upload, X } from 'lucide-react';
+import { BookOpen, Pause, Play, Trash2, AlertCircle, Edit3, Upload, X, Flag, Users } from 'lucide-react';
 import {
   fetchMyBooks,
   fetchSellerMetrics,
   executeListingAction,
   fetchMyBookDetail,
+  fetchMyBookRequests,
   editMyBook,
   type EditListingPayload,
+  type ListingBuyerRequest,
 } from '../api/myBooks';
+import { ReportModal } from '../components/ReportModal';
 import { getStatusBadgeClass, getStatusLabel, formatPrice, formatSemesterDisplay, getSemesterOptions } from '../utils/semester';
 import { getPhotoUrl } from '../api/books';
 import { uploadBookPhoto } from '../api/sell';
@@ -546,6 +549,17 @@ export const MyBooksPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingBookId, setEditingBookId] = useState<string | null>(null);
+  const [requestsBook, setRequestsBook] = useState<Book | null>(null);
+  const [reportBuyerTarget, setReportBuyerTarget] = useState<{
+    book: Book;
+    req: ListingBuyerRequest;
+  } | null>(null);
+
+  const { data: bookRequests, isLoading: isRequestsLoading } = useQuery({
+    queryKey: ['my-book-requests', requestsBook?._id],
+    queryFn: () => fetchMyBookRequests(requestsBook!._id),
+    enabled: !!requestsBook?._id,
+  });
 
   const { data: metrics } = useQuery({
     queryKey: ['seller-metrics'],
@@ -711,7 +725,30 @@ export const MyBooksPage: React.FC = () => {
             </div>
 
             {/* Management Actions */}
-            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end', flexWrap: 'wrap', borderTop: '1px solid rgba(0,0,0,0.06)', paddingTop: '8px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setRequestsBook(book);
+                }}
+                style={{
+                  backgroundColor: 'transparent',
+                  border: '1px solid rgba(100,116,139,0.5)',
+                  color: 'var(--tg-theme-text-color)',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  cursor: 'pointer',
+                }}
+              >
+                <Users size={12} />
+                Buyers
+              </button>
               {(book.status === 'Available' || book.status === 'Delisted') && (
                 <button
                   type="button"
@@ -892,6 +929,127 @@ export const MyBooksPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Buyer Requests Modal (Allows Reporting Spam Buyers) */}
+      {requestsBook && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.6)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 105,
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: 'var(--tg-theme-bg-color)',
+              borderRadius: '16px',
+              padding: '18px',
+              maxWidth: '360px',
+              width: '100%',
+              maxHeight: '80vh',
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '12px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: '15px', fontWeight: 'bold' }}>ဝယ်ယူရန် တောင်းဆိုထားသူများ</h3>
+              <button
+                type="button"
+                onClick={() => setRequestsBook(null)}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--tg-theme-hint-color)' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div style={{ fontSize: '12.5px', color: 'var(--tg-theme-hint-color)' }}>
+              {requestsBook.title}
+            </div>
+
+            {isRequestsLoading ? (
+              <div style={{ textAlign: 'center', padding: '16px', fontSize: '12.5px', color: 'var(--tg-theme-hint-color)' }}>
+                Loading buyers...
+              </div>
+            ) : !bookRequests || bookRequests.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '20px', fontSize: '12.5px', color: 'var(--tg-theme-hint-color)' }}>
+                ဝယ်ယူရန် Request တင်ထားသူ မရှိသေးပါ။
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {bookRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    style={{
+                      backgroundColor: 'var(--tg-theme-secondary-bg-color)',
+                      padding: '10px',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '13px' }}>
+                        {req.buyer_name || 'Buyer'} {req.buyer_username ? `(@${req.buyer_username})` : `#${req.buyer_id}`}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--tg-theme-hint-color)' }}>
+                        Status: {req.status} · {new Date(req.created_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setReportBuyerTarget({ book: requestsBook, req });
+                      }}
+                      style={{
+                        padding: '5px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #ef4444',
+                        color: '#ef4444',
+                        background: 'transparent',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Flag size={11} /> Report
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Report Spam Buyer Modal */}
+      {reportBuyerTarget && (
+        <ReportModal
+          targetType="buyer"
+          targetLabel={`${reportBuyerTarget.req.buyer_name || 'Buyer'} (${
+            reportBuyerTarget.req.buyer_username
+              ? `@${reportBuyerTarget.req.buyer_username}`
+              : `#${reportBuyerTarget.req.buyer_id}`
+          })`}
+          bookId={reportBuyerTarget.book._id}
+          targetUserId={reportBuyerTarget.req.buyer_id}
+          purchaseRequestId={reportBuyerTarget.req.id}
+          defaultCategory="spam_buyer"
+          onClose={() => setReportBuyerTarget(null)}
+        />
       )}
     </div>
   );

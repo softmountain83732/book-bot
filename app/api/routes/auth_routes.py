@@ -14,6 +14,7 @@ from app.api.auth import (
 )
 from app.api.deps import AuthContext, get_current_user, get_db
 from app.config import settings
+from app.services.moderation_service import is_user_banned
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -37,6 +38,9 @@ class UserProfileResponse(BaseModel):
     username: str | None
     language_code: str | None
     is_admin: bool
+    is_banned: bool = False
+    ban_reason: str | None = None
+    ban_expires_at: str | None = None
     created_at: str | None
 
 
@@ -97,6 +101,9 @@ async def get_my_profile(
     doc = auth.user_data or {}
     created = doc.get("created_at")
     created_str = created.isoformat() if isinstance(created, datetime) else None
+    banned, ban_info = is_user_banned(doc)
+    ban_expires = ban_info.get("ban_expires_at") if ban_info else None
+    ban_expires_str = ban_expires.isoformat() if isinstance(ban_expires, datetime) else None
 
     return UserProfileResponse(
         user_id=auth.user_id,
@@ -105,5 +112,8 @@ async def get_my_profile(
         username=doc.get("username"),
         language_code=doc.get("language_code"),
         is_admin=auth.is_admin,
+        is_banned=banned and not auth.is_admin,
+        ban_reason=ban_info.get("ban_reason") if (banned and ban_info and not auth.is_admin) else None,
+        ban_expires_at=ban_expires_str if (banned and not auth.is_admin) else None,
         created_at=created_str,
     )

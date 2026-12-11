@@ -24,9 +24,12 @@ export const FavoritesPage: React.FC = () => {
 
   const removeFavMutation = useMutation({
     mutationFn: (bookId: string) => removeFavorite(bookId),
-    onSuccess: () => {
+    onSuccess: (_data, bookId) => {
       triggerHaptic('medium');
       queryClient.invalidateQueries({ queryKey: ['favorites'] });
+      queryClient.invalidateQueries({ queryKey: ['books'] });
+      queryClient.invalidateQueries({ queryKey: ['recent-books'] });
+      queryClient.invalidateQueries({ queryKey: ['book', bookId] });
     },
   });
 
@@ -76,18 +79,75 @@ export const FavoritesPage: React.FC = () => {
       >
         {isLoading
           ? Array.from({ length: 4 }).map((_, i) => <BookCardSkeleton key={i} />)
-          : allBooks.map((book) => (
-              <BookCard
-                key={book._id}
-                book={book}
-                onClick={() => navigate(`/books/${book._id}`)}
-                onFavorite={(id, isFav) => {
-                  if (!isFav) {
-                    removeFavMutation.mutate(id);
-                  }
-                }}
-              />
-            ))}
+          : allBooks.map((book) =>
+              book.is_unavailable || book.status === 'Deleted' || book.status === 'Hidden' ? (
+                <div
+                  key={book._id}
+                  className="book-card"
+                  style={{
+                    padding: '12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    opacity: 0.85,
+                  }}
+                >
+                  <div>
+                    <span className="badge badge-delisted" style={{ marginBottom: '6px' }}>
+                      {book.status === 'Deleted' || book.status === 'Hidden' ? 'မရရှိနိုင်တော့ပါ' : book.status}
+                    </span>
+                    <div style={{ fontWeight: 600, fontSize: '13px', lineHeight: 1.35 }}>
+                      {book.title}
+                    </div>
+                    <p style={{ fontSize: '11px', color: 'var(--tg-theme-hint-color)', marginTop: '4px' }}>
+                      {book.status === 'Deleted' || book.status === 'Hidden'
+                        ? 'ဤစာအုပ်ကို ဖယ်ရှားထားပါသည်'
+                        : 'လက်ရှိ ဝယ်ယူ၍ မရနိုင်သေးပါ'}
+                    </p>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    {book.status !== 'Deleted' && book.status !== 'Hidden' && (
+                      <button
+                        className="btn-secondary"
+                        style={{ flex: 1, padding: '6px 8px', fontSize: '11px' }}
+                        onClick={() => navigate(`/books/${book._id}`)}
+                      >
+                        ကြည့်မည်
+                      </button>
+                    )}
+                    <button
+                      onClick={() => removeFavMutation.mutate(book._id)}
+                      disabled={removeFavMutation.isPending}
+                      style={{
+                        flex: 1,
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        border: '1px solid #ef4444',
+                        background: 'transparent',
+                        color: '#ef4444',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      ဖယ်ရှားမည်
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <BookCard
+                  key={book._id}
+                  book={book}
+                  onClick={() => navigate(`/books/${book._id}`)}
+                  onFavorite={(id, isFav) => {
+                    if (!isFav) {
+                      removeFavMutation.mutate(id);
+                    }
+                  }}
+                />
+              )
+            )}
         {isFetchingNextPage &&
           Array.from({ length: 2 }).map((_, i) => <BookCardSkeleton key={`next-${i}`} />)}
       </div>

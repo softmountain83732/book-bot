@@ -6,14 +6,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import PyMongoError
-from telegram import Bot, InputMediaPhoto
-from telegram.error import TelegramError
+from telegram import Bot
 
 from app.api.utils.major import MAJOR_NAMES, normalize_major_slug
-from app.config import settings
-from app.keyboards.book_actions import purchase_keyboard
 from app.services.audit_service import record_audit_event
-from app.services.channel_service import build_book_caption, normalize_chat_id
+from app.services.channel_service import publish_book_to_channel
 
 logger = logging.getLogger(__name__)
 
@@ -156,62 +153,8 @@ async def publish_book_listing(
         logger.exception("Could not save new book listing for seller %s", seller_id)
         return False, "စာအုပ်အချက်အလက် သိမ်းဆည်းရာမှာ အမှားဖြစ်သွားပါသည်။", None
 
-    # If no channel configured, finish here
-    if not settings.channel_id:
-        await db.books.update_one({"_id": book_id}, {"$set": {"channel_sync_error": True}})
-        return True, "စာအုပ် တင်ပြီးပါပြီ။ (Channel မသတ်မှတ်ထားပါ)", book_id
-
-    channel_id = normalize_chat_id(settings.channel_id)
-    photo_file_ids = book_data["photo_file_ids"]
-    published_message_ids: List[int] = []
-
-    try:
-        if len(photo_file_ids) == 1:
-            posted = await bot.send_photo(
-                chat_id=channel_id,
-                photo=photo_file_ids[0],
-                caption=build_book_caption(book),
-                reply_markup=purchase_keyboard(str(book_id), "Available"),
-            )
-            channel_message_id = posted.message_id
-            published_message_ids.append(posted.message_id)
-            channel_post_type = "photo"
-            channel_photo_message_ids = [posted.message_id]
-        else:
-            media = [InputMediaPhoto(media=fid) for fid in photo_file_ids]
-            media_messages = await bot.send_media_group(chat_id=channel_id, media=media)
-            published_message_ids.extend(item.message_id for item in media_messages)
-
-            info_post = await bot.send_message(
-                chat_id=channel_id,
-                text=build_book_caption(book),
-                reply_markup=purchase_keyboard(str(book_id), "Available"),
-            )
-            channel_message_id = info_post.message_id
-            published_message_ids.append(info_post.message_id)
-            channel_post_type = "text"
-            channel_photo_message_ids = [m.message_id for m in media_messages]
-
-        await db.books.update_one(
-            {"_id": book_id},
-            {
-                "$set": {
-                    "channel_id": channel_id,
-                    "channel_message_id": channel_message_id,
-                    "channel_post_type": channel_post_type,
-                    "channel_photo_message_ids": channel_photo_message_ids,
-                    "channel_sync_error": False,
-                }
-            },
-        )
-    except Exception:
-        logger.exception("Could not publish new book %s to channel %s", book_id, channel_id)
-        for mid in published_message_ids:
-            try:
-                await bot.delete_message(chat_id=channel_id, message_id=mid)
-            except TelegramError:
-                pass
-        await db.books.update_one({"_id": book_id}, {"$set": {"channel_sync_error": True}})
+    # Publish to Telegram Channel (with duplicate guard & long-caption splitting)
+    await publish_book_to_channel(db, bot, book)
 
     # Record audit log
     await record_audit_event(

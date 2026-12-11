@@ -25,6 +25,7 @@ class BookListResponse(BaseModel):
     has_photos: bool = False
     created_at: datetime
     is_favorite: bool = False
+    is_unavailable: bool = False
 
     model_config = {"populate_by_name": True}
 

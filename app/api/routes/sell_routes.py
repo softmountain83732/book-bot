@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 from telegram import Bot
 
-from app.api.deps import AuthContext, get_current_user, get_db
+from app.api.deps import AuthContext, get_current_user, get_db, require_active_user
 from app.config import settings
 from app.services.sell_service import publish_book_listing, validate_sell_input
 
@@ -61,7 +61,7 @@ class StagedPhotoResponse(BaseModel):
 @router.post("/upload-photo", response_model=StagedPhotoResponse)
 async def upload_sell_photo(
     file: UploadFile = File(...),
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
 ):
     """Upload a book photo from WebApp to Telegram servers to obtain an official Telegram file_id."""
     content_type = file.content_type or ""
@@ -148,7 +148,7 @@ async def clear_sell_draft(
 @router.post("/publish", response_model=PublishListingResponse)
 async def publish_listing_endpoint(
     body: PublishListingRequest,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Validate and publish a new book listing to database and Telegram channel."""

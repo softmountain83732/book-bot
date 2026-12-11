@@ -16,7 +16,16 @@ export const MAJORS: MajorOption[] = [
   { slug: 'civil', name: 'Civil' },
 ];
 
-export type BookStatus = 'Available' | 'Pending' | 'Sold' | 'Cancelled' | 'Delisted' | 'Deleted';
+export type BookStatus =
+  | 'Available'
+  | 'Pending'
+  | 'PendingApproval'
+  | 'Rejected'
+  | 'Sold'
+  | 'Cancelled'
+  | 'Delisted'
+  | 'Deleted'
+  | 'Hidden';
 
 
 export interface Book {
@@ -31,7 +40,7 @@ export interface Book {
   condition: string;
   condition_details?: string | null;
   seller_id: number;
-  seller_username?: string;
+  seller_username?: string | null;
 
   // Photo metadata returned by the API
   photo_count?: number;
@@ -42,8 +51,9 @@ export interface Book {
   current_buyer_id?: number | null;
   admin_hidden?: boolean;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
   is_favorite?: boolean;
+  is_unavailable?: boolean;
 }
 
 
@@ -54,6 +64,9 @@ export interface UserProfile {
   username: string | null;
   language_code: string | null;
   is_admin: boolean;
+  is_banned?: boolean;
+  ban_reason?: string | null;
+  ban_expires_at?: string | null;
   created_at: string | null;
 }
 

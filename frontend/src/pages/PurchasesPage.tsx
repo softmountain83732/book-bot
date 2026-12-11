@@ -1,8 +1,9 @@
 // frontend/src/pages/PurchasesPage.tsx
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShoppingBag, AlertCircle } from 'lucide-react';
+import { ShoppingBag, AlertCircle, Flag } from 'lucide-react';
 import { fetchPurchaseHistory, cancelPurchaseRequest, type PurchaseHistoryItem } from '../api/purchases';
+import { ReportModal } from '../components/ReportModal';
 import { useTelegram } from '../hooks/useTelegram';
 
 export const PurchasesPage: React.FC = () => {
@@ -10,6 +11,7 @@ export const PurchasesPage: React.FC = () => {
   const { triggerHaptic, triggerSuccess } = useTelegram();
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [showConfirmModal, setShowConfirmModal] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<PurchaseHistoryItem | null>(null);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['purchases-history'],
@@ -103,8 +105,31 @@ export const PurchasesPage: React.FC = () => {
               <span>{new Date(item.created_at).toLocaleDateString()}</span>
             </div>
 
-            {item.status === 'Pending' && (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setReportTarget(item);
+                }}
+                style={{
+                  backgroundColor: 'transparent',
+                  border: '1px solid rgba(239,68,68,0.55)',
+                  color: '#ef4444',
+                  borderRadius: '8px',
+                  padding: '6px 10px',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                }}
+              >
+                <Flag size={12} />
+                Report Seller
+              </button>
+              {item.status === 'Pending' && (
                 <button
                   onClick={() => handleCancelClick(item.id)}
                   disabled={cancellingId === item.id}
@@ -121,8 +146,8 @@ export const PurchasesPage: React.FC = () => {
                 >
                   {cancellingId === item.id ? 'ပယ်ဖျက်နေပါသည်...' : 'ဝယ်ယူမှု ပယ်ဖျက်မည်'}
                 </button>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         ))}
 
@@ -187,6 +212,19 @@ export const PurchasesPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Report Seller / Listing Modal */}
+      {reportTarget && (
+        <ReportModal
+          targetType="seller"
+          targetLabel={`${reportTarget.book_title}${reportTarget.seller_username ? ` (@${reportTarget.seller_username.replace(/^@/, '')})` : ''}`}
+          bookId={reportTarget.book_id}
+          targetUserId={reportTarget.seller_id}
+          purchaseRequestId={reportTarget.id}
+          defaultCategory="suspicious_seller"
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </div>
   );

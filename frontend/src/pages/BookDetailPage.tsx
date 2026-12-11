@@ -2,22 +2,14 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Heart, Flag, CheckCircle, X, ExternalLink } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Flag, CheckCircle, ExternalLink } from 'lucide-react';
 import { fetchBookById, getPhotoUrl } from '../api/books';
 import { addFavorite, removeFavorite } from '../api/favorites';
 import { requestBuyBook, fetchSellerContact } from '../api/purchases';
-import { submitBookReport } from '../api/reports';
+import { ReportModal } from '../components/ReportModal';
 import { formatSemesterDisplay, formatPrice, getStatusBadgeClass, getStatusLabel } from '../utils/semester';
 import { useAuth } from '../context/AuthContext';
 import { useTelegram } from '../hooks/useTelegram';
-
-const REPORT_REASONS = [
-  { key: 'fake', label: 'သတင်းအချက်အလက် မမှန်ကန်ခြင်း' },
-  { key: 'spam', label: 'ကြော်ငြာ/Spam ဖြစ်ခြင်း' },
-  { key: 'offensive', label: 'မလျော်ကန်သော အကြောင်းအရာပါဝင်ခြင်း' },
-  { key: 'wrong_major', label: 'မေဂျာ/ပညာသင်နှစ် မှားယွင်းနေခြင်း' },
-  { key: 'other', label: 'အခြား အကြောင်းရင်း' },
-];
 
 export const BookDetailPage: React.FC = () => {
   const { bookId } = useParams<{ bookId: string }>();
@@ -33,9 +25,6 @@ export const BookDetailPage: React.FC = () => {
 
   // Report Modal state
   const [showReportModal, setShowReportModal] = useState(false);
-  const [reportReason, setReportReason] = useState('fake');
-  const [reportNotes, setReportNotes] = useState('');
-  const [reportSuccess, setReportSuccess] = useState<string | null>(null);
 
   // Touch swipe support for photo gallery
   const touchStartXRef = useRef<number | null>(null);
@@ -94,28 +83,6 @@ export const BookDetailPage: React.FC = () => {
       triggerError();
       alert(err.response?.data?.detail || 'ဝယ်ယူမှု စတင်၍ မရပါ။');
       setShowBuyConfirm(false);
-    },
-  });
-
-  const reportMutation = useMutation({
-    mutationFn: () =>
-      submitBookReport({
-        book_id: bookId!,
-        reason: reportReason,
-        notes: reportNotes || undefined,
-      }),
-    onSuccess: (res) => {
-      triggerSuccess();
-      setReportSuccess(res.message);
-      setTimeout(() => {
-        setShowReportModal(false);
-        setReportSuccess(null);
-        setReportNotes('');
-      }, 1500);
-    },
-    onError: (err: any) => {
-      triggerError();
-      alert(err.response?.data?.detail || 'Report တင်၍ မရပါ။ ထပ်မံကြိုးစားပါ။');
     },
   });
 
@@ -637,139 +604,14 @@ export const BookDetailPage: React.FC = () => {
 
       {/* Report Modal */}
       {showReportModal && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.6)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 110,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              backgroundColor: 'var(--tg-theme-bg-color)',
-              borderRadius: '16px',
-              padding: '20px',
-              maxWidth: '340px',
-              width: '100%',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '14px',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ fontSize: '16px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Flag size={18} color="#ef4444" />
-                စာအုပ် Report တင်မည်
-              </h3>
-              <button
-                onClick={() => setShowReportModal(false)}
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--tg-theme-hint-color)' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            {reportSuccess ? (
-              <div style={{ textAlign: 'center', padding: '16px 0', color: '#15803d' }}>
-                <CheckCircle size={36} style={{ margin: '0 auto 8px' }} />
-                <p style={{ fontWeight: 600, fontSize: '14px' }}>{reportSuccess}</p>
-              </div>
-            ) : (
-              <>
-                <p style={{ fontSize: '12px', color: 'var(--tg-theme-hint-color)' }}>
-                  မလျော်ကန်သော သို့မဟုတ် အမှားပါရှိသော Listing ကို Admin ထံ အကြောင်းကြားနိုင်ပါသည်။
-                </p>
-
-                {/* Reason select */}
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                    အကြောင်းရင်း ရွေးချယ်ပါ
-                  </label>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    {REPORT_REASONS.map((r) => (
-                      <label
-                        key={r.key}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          padding: '8px 10px',
-                          borderRadius: '8px',
-                          backgroundColor:
-                            reportReason === r.key
-                              ? 'rgba(59,130,246,0.1)'
-                              : 'var(--tg-theme-secondary-bg-color)',
-                          cursor: 'pointer',
-                          fontSize: '13px',
-                        }}
-                      >
-                        <input
-                          type="radio"
-                          name="reportReason"
-                          value={r.key}
-                          checked={reportReason === r.key}
-                          onChange={(e) => setReportReason(e.target.value)}
-                        />
-                        <span>{r.label}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Notes input */}
-                <div>
-                  <label style={{ fontSize: '12px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>
-                    အသေးစိတ် ဖြည့်စွက်ချက် (ရွေးချယ်နိုင်သည်)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={reportNotes}
-                    onChange={(e) => setReportNotes(e.target.value)}
-                    placeholder="နောက်ထပ် ဖော်ပြလိုသည်များ ရေးသားပါ..."
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(0,0,0,0.1)',
-                      backgroundColor: 'var(--tg-theme-secondary-bg-color)',
-                      color: 'var(--tg-theme-text-color)',
-                      fontSize: '13px',
-                      resize: 'none',
-                      outline: 'none',
-                    }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                  <button
-                    className="btn-secondary"
-                    style={{ flex: 1 }}
-                    onClick={() => setShowReportModal(false)}
-                    disabled={reportMutation.isPending}
-                  >
-                    မလုပ်တော့ပါ
-                  </button>
-                  <button
-                    className="btn-primary"
-                    style={{ flex: 1, backgroundColor: '#ef4444' }}
-                    onClick={() => reportMutation.mutate()}
-                    disabled={reportMutation.isPending}
-                  >
-                    {reportMutation.isPending ? 'တင်နေပါသည်...' : 'Report တင်မည်'}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <ReportModal
+          targetType="listing"
+          targetLabel={book.title}
+          bookId={book._id}
+          targetUserId={book.seller_id}
+          defaultCategory="fake"
+          onClose={() => setShowReportModal(false)}
+        />
       )}
     </div>
   );

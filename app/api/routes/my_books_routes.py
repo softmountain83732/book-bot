@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 from telegram import Bot
 
-from app.api.deps import AuthContext, get_current_user, get_db
+from app.api.deps import AuthContext, get_current_user, get_db, require_active_user
 from app.api.schemas.book_schemas import BookDetailResponse, BookListResponse
 from app.api.utils.major import normalize_major_slug
 from app.config import settings
@@ -73,7 +73,7 @@ async def get_seller_metrics(
         {"$match": {"seller_id": user_id, "status": {"$ne": "Deleted"}}},
         {"$group": {"_id": "$status", "count": {"$sum": 1}}},
     ]
-    cursor = db.books.aggregate(pipeline)
+    cursor = await db.books.aggregate(pipeline)
     counts: Dict[str, int] = {}
     async for row in cursor:
         counts[row["_id"]] = row["count"]
@@ -156,7 +156,7 @@ async def get_my_book_detail(
 async def edit_my_book(
     book_id: str,
     body: EditListingRequest,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Edit listing details (title, major, year, semester, price, negotiable, condition, photos)."""
@@ -268,11 +268,70 @@ async def edit_my_book(
     return {"status": "updated", "message": "စာအုပ်အချက်အလက်ကို ပြင်ဆင်ပြီးပါပြီ။"}
 
 
+class ListingPurchaseRequestSummary(BaseModel):
+    id: str
+    book_id: str
+    buyer_id: int
+    buyer_username: Optional[str] = None
+    buyer_name: Optional[str] = None
+    status: str
+    created_at: datetime
+
+
+@router.get("/{book_id}/requests", response_model=List[ListingPurchaseRequestSummary])
+async def list_my_book_requests(
+    book_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_db),
+):
+    """Retrieve purchase requests for a seller's own listing (e.g. to view or report spam buyers)."""
+    try:
+        oid = ObjectId(book_id)
+    except (InvalidId, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid book ID")
+
+    book = await db.books.find_one({"_id": oid, "seller_id": auth.user_id})
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found")
+
+    cursor = db.purchase_requests.find({"book_id": oid, "seller_id": auth.user_id}).sort("created_at", -1).limit(30)
+    reqs = []
+    buyer_ids = set()
+    async for doc in cursor:
+        reqs.append(doc)
+        if doc.get("buyer_id"):
+            buyer_ids.add(doc["buyer_id"])
+
+    users_map: Dict[int, dict] = {}
+    if buyer_ids:
+        u_cursor = db.users.find({"_id": {"$in": list(buyer_ids)}}, {"username": 1, "first_name": 1, "last_name": 1})
+        async for u in u_cursor:
+            users_map[u["_id"]] = u
+
+    results = []
+    for doc in reqs:
+        bid = doc.get("buyer_id")
+        u = users_map.get(bid, {})
+        full_name = " ".join(p for p in [u.get("first_name"), u.get("last_name")] if p).strip() or None
+        results.append(
+            ListingPurchaseRequestSummary(
+                id=str(doc["_id"]),
+                book_id=str(doc["book_id"]),
+                buyer_id=bid,
+                buyer_username=u.get("username"),
+                buyer_name=full_name,
+                status=doc.get("status", "Pending"),
+                created_at=doc["created_at"],
+            )
+        )
+    return results
+
+
 @router.post("/{book_id}/action")
 async def seller_action_endpoint(
     book_id: str,
     body: StatusActionRequest,
-    auth: AuthContext = Depends(get_current_user),
+    auth: AuthContext = Depends(require_active_user),
     db: AsyncDatabase = Depends(get_db),
 ):
     """Perform delist, relist, or permanent channel post delete."""
